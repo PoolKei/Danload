@@ -42,10 +42,14 @@ jobs:
 
       - name: Ejecutar tarea y enviar a Telegram
         env:
+          TERM: xterm-256color
           TASK_NAME: ${{ inputs.task }}
           TARGET_INPUT: ${{ inputs.target }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ inputs.chat_id }}
           API_ID: ${{ secrets.API_ID }}
           API_HASH: ${{ secrets.API_HASH }}
-        run: python runner.py
+        run: |
+          printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/clear >/dev/null
+          sudo chmod +x /usr/local/bin/clear
+          python runner.py
