@@ -18,6 +18,8 @@ OUT_DIR = Path("/tmp/output")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v"}
+last_up_edit = 0.0
+last_up_text = ""
 
 
 def bar(pct: float, width: int = 12) -> str:
@@ -34,7 +36,6 @@ def fmt_size(num_bytes: int) -> str:
 
 
 def get_video_meta(path: Path) -> tuple[int, int, int]:
-    """Devuelve (duration_seg, width, height) usando ffprobe si está disponible."""
     if not shutil.which("ffprobe"):
         return 0, 0, 0
     try:
@@ -59,6 +60,33 @@ def get_video_meta(path: Path) -> tuple[int, int, int]:
         return duration, width, height
     except Exception:
         return 0, 0, 0
+
+
+def make_video_thumb(video_path: Path, duration: int) -> Path | None:
+    if not shutil.which("ffmpeg"):
+        return None
+    thumb_path = OUT_DIR / f"{video_path.stem}_thumb.jpg"
+    seek_sec = max(1, min(duration // 10 if duration > 0 else 2, 10))
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-ss",
+        str(seek_sec),
+        "-i",
+        str(video_path),
+        "-frames:v",
+        "1",
+        "-vf",
+        "scale=320:-2:force_original_aspect_ratio=decrease",
+        "-q:v",
+        "4",
+        str(thumb_path),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    if res.returncode == 0 and thumb_path.exists() and thumb_path.stat().st_size > 0:
+        return thumb_path
+    thumb_path.unlink(missing_ok=True)
+    return None
 
 
 def dir_bytes(path: Path) -> int:
@@ -112,7 +140,6 @@ def run_bunkr_with_progress(app: Client, status_msg):
                     pass
             last_edit = now
 
-    # Drenar salida restante
     if proc.stdout:
         for line in proc.stdout:
             lines.append(line.strip())
@@ -138,7 +165,7 @@ with Client("tg_runner", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN) 
     else:
         raise ValueError(f"Tarea desconocida: {TASK}")
 
-    files = sorted([p for p in OUT_DIR.rglob("*") if p.is_file()])
+    files = sorted([p for p in OUT_DIR.rglob("*") if p.is_file() and not p.name.endswith("_thumb.jpg")])
 
     if not files:
         app.edit_message_text(
@@ -189,16 +216,22 @@ with Client("tg_runner", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN) 
 
             if ext in VIDEO_EXTS:
                 duration, width, height = get_video_meta(f)
-                app.send_video(
-                    CHAT_ID,
-                    video=str(f),
-                    caption=caption,
-                    duration=duration,
-                    width=width,
-                    height=height,
-                    supports_streaming=True,
-                    progress=on_progress,
-                )
+                thumb_path = make_video_thumb(f, duration)
+                try:
+                    app.send_video(
+                        CHAT_ID,
+                        video=str(f),
+                        caption=caption,
+                        duration=duration,
+                        width=width,
+                        height=height,
+                        thumb=str(thumb_path) if thumb_path else None,
+                        supports_streaming=True,
+                        progress=on_progress,
+                    )
+                finally:
+                    if thumb_path:
+                        thumb_path.unlink(missing_ok=True)
             else:
                 app.send_document(
                     CHAT_ID,
@@ -207,11 +240,8 @@ with Client("tg_runner", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN) 
                     progress=on_progress,
                 )
 
-            # AQUÍ: borra el archivo apenas termine de subirlo
             f.unlink(missing_ok=True)
 
-        # AQUÍ (fuera del for): limpia subcarpetas vacías que dejó BunkrDownloader
         shutil.rmtree(OUT_DIR, ignore_errors=True)
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-
         app.edit_message_text(CHAT_ID, status_msg.id, f"✅ Listo: se enviaron {len(files)} archivo(s).")
