@@ -33,6 +33,12 @@ jobs:
         run: |
           pip install --upgrade pip
           pip install pyrogram tgcrypto
+          
+      - name: Instalar dependencias base
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install --upgrade pip
+          pip install pyrogram tgcrypto
 
       - name: Clonar BunkrDownloader (si aplica)
         if: inputs.task == 'bunkr'
