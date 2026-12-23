@@ -165,7 +165,7 @@ with Client("tg_runner", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN) 
             last_up_text = ""
 
             def on_progress(current: int, total: int):
-                nonlocal last_up_edit, last_up_text
+                global last_up_edit, last_up_text
                 if total <= 0:
                     return
                 now = time.monotonic()
