@@ -1,0 +1,51 @@
+name: Ejecutar tareas bajo demanda
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Tarea a ejecutar"
+        required: true
+        type: choice
+        options:
+          - bunkr
+          - otro
+      target:
+        description: "URL o parámetro"
+        required: true
+        type: string
+      chat_id:
+        description: "ID del chat destino"
+        required: true
+        type: string
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependencias base
+        run: |
+          pip install --upgrade pip
+          pip install pyrogram tgcrypto
+
+      - name: Clonar BunkrDownloader (si aplica)
+        if: inputs.task == 'bunkr'
+        run: |
+          git clone https://github.com/Lysagxra/BunkrDownloader.git /tmp/BunkrDownloader
+          pip install -r /tmp/BunkrDownloader/requirements.txt
+
+      - name: Ejecutar tarea y enviar a Telegram
+        env:
+          TASK_NAME: ${{ inputs.task }}
+          TARGET_INPUT: ${{ inputs.target }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ inputs.chat_id }}
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+        run: python runner.py
