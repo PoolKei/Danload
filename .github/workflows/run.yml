@@ -9,6 +9,7 @@ on:
         type: choice
         options:
           - bunkr
+          - direct
           - otro
       target:
         description: "URL o parámetro"
@@ -31,11 +32,6 @@ jobs:
 
       - name: Instalar dependencias base
         run: |
-          pip install --upgrade pip
-          pip install pyrogram tgcrypto
-          
-      - name: Instalar dependencias base
-        run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install --upgrade pip
           pip install pyrogram tgcrypto
@@ -43,7 +39,7 @@ jobs:
       - name: Clonar BunkrDownloader (si aplica)
         if: inputs.task == 'bunkr'
         run: |
-          git clone https://github.com/Lysagxra/BunkrDownloader.git /tmp/BunkrDownloader
+          git clone --depth 1 https://github.com/Lysagxra/BunkrDownloader.git /tmp/BunkrDownloader
           pip install -r /tmp/BunkrDownloader/requirements.txt
 
       - name: Ejecutar tarea y enviar a Telegram
@@ -52,7 +48,7 @@ jobs:
           TASK_NAME: ${{ inputs.task }}
           TARGET_INPUT: ${{ inputs.target }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ inputs.chat_id }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           API_ID: ${{ secrets.API_ID }}
           API_HASH: ${{ secrets.API_HASH }}
         run: |
