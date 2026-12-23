@@ -158,6 +158,7 @@ with Client("tg_runner", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN) 
             size_mb = size_bytes / (1024 * 1024)
             if size_mb > 1950:
                 app.send_message(CHAT_ID, f"⚠️ Omitido por tamaño ({fmt_size(size_bytes)}): `{f.name}`")
+                f.unlink(missing_ok=True)
                 continue
 
             last_up_edit = 0.0
@@ -205,5 +206,12 @@ with Client("tg_runner", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN) 
                     caption=caption,
                     progress=on_progress,
                 )
+
+            # AQUÍ: borra el archivo apenas termine de subirlo
+            f.unlink(missing_ok=True)
+
+        # AQUÍ (fuera del for): limpia subcarpetas vacías que dejó BunkrDownloader
+        shutil.rmtree(OUT_DIR, ignore_errors=True)
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
 
         app.edit_message_text(CHAT_ID, status_msg.id, f"✅ Listo: se enviaron {len(files)} archivo(s).")
