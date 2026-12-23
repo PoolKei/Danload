@@ -166,11 +166,14 @@ with Client("tg_runner", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN) 
     status_msg = app.send_message(CHAT_ID, f"⏳ Iniciando `{TASK}`...")
 
     if TASK == "bunkr":
-    code, status_msg = run_bunkr_with_progress(app, status_msg)
+        code, status_msg = run_bunkr_with_progress(app, status_msg)
     elif TASK == "direct":
-    code = run_direct(app, status_msg)
+        code = run_direct(app, status_msg)
     elif TASK == "otro":
-    code = run_otro()
+        code = run_otro()
+    else:
+        code = 1
+        app.edit_message_text(CHAT_ID, status_msg.id, f"❌ Tarea desconocida: `{TASK}`")
 
     files = sorted([p for p in OUT_DIR.rglob("*") if p.is_file() and not p.name.endswith("_thumb.jpg")])
 
