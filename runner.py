@@ -148,6 +148,13 @@ def run_bunkr_with_progress(app: Client, status_msg):
         print("\n".join(lines[-100:]))
     return proc.returncode, status_msg
 
+def run_direct(app: Client, status_msg):
+    app.edit_message_text(CHAT_ID, status_msg.id, "⬇️ Descargando enlace directo...")
+    cmd = ["curl", "-L", "--fail", "--silent", "--show-error", "-A", "Mozilla/5.0", "-J", "-O", TARGET]
+    res = subprocess.run(cmd, cwd=OUT_DIR, capture_output=True, text=True)
+    if res.returncode != 0:
+        print(res.stderr)
+    return res.returncode
 
 def run_otro():
     out_file = OUT_DIR / "resultado.txt"
