@@ -1,5 +1,8 @@
+import json
 import os
+import shutil
 import subprocess
+import time
 from pathlib import Path
 from pyrogram import Client
 
@@ -14,8 +17,55 @@ CHAT_ID = int(os.environ["TELEGRAM_CHAT_ID"])
 OUT_DIR = Path("/tmp/output")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
+VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v"}
 
-def run_bunkr():
+
+def bar(pct: float, width: int = 12) -> str:
+    pct = max(0.0, min(100.0, pct))
+    filled = int(round((pct / 100.0) * width))
+    return "█" * filled + "░" * (width - filled)
+
+
+def fmt_size(num_bytes: int) -> str:
+    mb = num_bytes / (1024 * 1024)
+    if mb >= 1024:
+        return f"{mb / 1024:.2f} GB"
+    return f"{mb:.1f} MB"
+
+
+def get_video_meta(path: Path) -> tuple[int, int, int]:
+    """Devuelve (duration_seg, width, height) usando ffprobe si está disponible."""
+    if not shutil.which("ffprobe"):
+        return 0, 0, 0
+    try:
+        cmd = [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height:format=duration",
+            "-of",
+            "json",
+            str(path),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        data = json.loads(res.stdout or "{}")
+        streams = data.get("streams") or []
+        width = int(streams[0].get("width") or 0) if streams else 0
+        height = int(streams[0].get("height") or 0) if streams else 0
+        duration = int(float((data.get("format") or {}).get("duration") or 0))
+        return duration, width, height
+    except Exception:
+        return 0, 0, 0
+
+
+def dir_bytes(path: Path) -> int:
+    return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+
+
+def run_bunkr_with_progress(app: Client, status_msg):
     repo_dir = Path("/tmp/BunkrDownloader")
     cmd = [
         "python3",
@@ -25,33 +75,135 @@ def run_bunkr():
         str(OUT_DIR),
         "--disable-ui",
     ]
-    proc = subprocess.run(cmd, cwd=repo_dir, text=True)
-    return proc.returncode
+    proc = subprocess.Popen(
+        cmd,
+        cwd=repo_dir,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+
+    last_edit = 0.0
+    last_text = ""
+    lines = []
+
+    while proc.poll() is None:
+        if proc.stdout:
+            line = proc.stdout.readline()
+            if line:
+                lines.append(line.strip())
+
+        now = time.monotonic()
+        if now - last_edit >= 4.0:
+            downloaded = dir_bytes(OUT_DIR)
+            tail = lines[-1][:90] if lines else "descargando..."
+            text = (
+                f"⬇️ **Descargando (`bunkr`)**\n"
+                f"`{bar(50)}` (en curso)\n"
+                f"Descargado en disco: **{fmt_size(downloaded)}**\n"
+                f"`{tail}`"
+            )
+            if text != last_text:
+                try:
+                    status_msg = app.edit_message_text(CHAT_ID, status_msg.id, text)
+                    last_text = text
+                except Exception:
+                    pass
+            last_edit = now
+
+    # Drenar salida restante
+    if proc.stdout:
+        for line in proc.stdout:
+            lines.append(line.strip())
+
+    if lines:
+        print("\n".join(lines[-100:]))
+    return proc.returncode, status_msg
 
 
 def run_otro():
-    # Aquí irá tu segundo script cuando lo agregues
     out_file = OUT_DIR / "resultado.txt"
     out_file.write_text(f"Tarea 'otro' ejecutada con: {TARGET}\n", encoding="utf-8")
     return 0
 
 
-if TASK == "bunkr":
-    code = run_bunkr()
-elif TASK == "otro":
-    code = run_otro()
-else:
-    raise ValueError(f"Tarea desconocida: {TASK}")
-
-files = sorted([p for p in OUT_DIR.rglob("*") if p.is_file()])
-
 with Client("tg_runner", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN) as app:
-    if not files:
-        app.send_message(CHAT_ID, f"⚠️ Tarea `{TASK}` terminó (código {code}) sin archivos en {OUT_DIR}.")
+    status_msg = app.send_message(CHAT_ID, f"⏳ Iniciando `{TASK}`...")
+
+    if TASK == "bunkr":
+        code, status_msg = run_bunkr_with_progress(app, status_msg)
+    elif TASK == "otro":
+        code = run_otro()
     else:
-        for f in files:
-            size_mb = f.stat().st_size / (1024 * 1024)
+        raise ValueError(f"Tarea desconocida: {TASK}")
+
+    files = sorted([p for p in OUT_DIR.rglob("*") if p.is_file()])
+
+    if not files:
+        app.edit_message_text(
+            CHAT_ID,
+            status_msg.id,
+            f"⚠️ Tarea `{TASK}` terminó (código {code}) sin archivos en `{OUT_DIR}`.",
+        )
+    else:
+        app.edit_message_text(
+            CHAT_ID,
+            status_msg.id,
+            f"📦 Descarga lista ({len(files)} archivo(s)). Subiendo a Telegram...",
+        )
+
+        for idx, f in enumerate(files, start=1):
+            size_bytes = f.stat().st_size
+            size_mb = size_bytes / (1024 * 1024)
             if size_mb > 1950:
-                app.send_message(CHAT_ID, f"⚠️ Omitido por tamaño ({size_mb:.1f} MB): {f.name}")
+                app.send_message(CHAT_ID, f"⚠️ Omitido por tamaño ({fmt_size(size_bytes)}): `{f.name}`")
                 continue
-            app.send_document(CHAT_ID, str(f), caption=f"✅ {f.name} ({size_mb:.1f} MB)")
+
+            last_up_edit = 0.0
+            last_up_text = ""
+
+            def on_progress(current: int, total: int):
+                nonlocal last_up_edit, last_up_text
+                if total <= 0:
+                    return
+                now = time.monotonic()
+                pct = (current / total) * 100.0
+                if now - last_up_edit >= 4.0 or current == total:
+                    text = (
+                        f"⬆️ **Subiendo ({idx}/{len(files)})**: `{f.name}`\n"
+                        f"`{bar(pct)}` **{pct:.1f}%**\n"
+                        f"{fmt_size(current)} / {fmt_size(total)}"
+                    )
+                    if text != last_up_text:
+                        try:
+                            app.edit_message_text(CHAT_ID, status_msg.id, text)
+                            last_up_text = text
+                        except Exception:
+                            pass
+                    last_up_edit = now
+
+            caption = f"✅ `{f.name}` ({fmt_size(size_bytes)})"
+            ext = f.suffix.lower()
+
+            if ext in VIDEO_EXTS:
+                duration, width, height = get_video_meta(f)
+                app.send_video(
+                    CHAT_ID,
+                    video=str(f),
+                    caption=caption,
+                    duration=duration,
+                    width=width,
+                    height=height,
+                    supports_streaming=True,
+                    progress=on_progress,
+                )
+            else:
+                app.send_document(
+                    CHAT_ID,
+                    document=str(f),
+                    caption=caption,
+                    progress=on_progress,
+                )
+
+        app.edit_message_text(CHAT_ID, status_msg.id, f"✅ Listo: se enviaron {len(files)} archivo(s).")
