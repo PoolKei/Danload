@@ -9,10 +9,11 @@ on:
         type: choice
         options:
           - bunkr
+          - gofile
           - direct
           - otro
       target:
-        description: "URL o parámetro"
+        description: "URL, lista de URLs o parámetro"
         required: true
         type: string
       chat_id:
@@ -57,6 +58,39 @@ jobs:
           git clone --depth 1 https://github.com/Lysagxra/BunkrDownloader.git /tmp/BunkrDownloader
           pip install -r /tmp/BunkrDownloader/requirements.txt
 
+      - name: Clonar y parchear GoFileDownloader (si aplica)
+        if: inputs.task == 'gofile'
+        run: |
+          git clone --depth 1 https://github.com/Lysagxra/GoFileDownloader.git /tmp/GoFileDownloader
+          pip install -r /tmp/GoFileDownloader/requirements.txt
+          python - <<'EOF'
+          from pathlib import Path
+
+          repo = Path("/tmp/GoFileDownloader")
+          archivo = repo / "src/managers/live_manager.py"
+          codigo = archivo.read_text(encoding="utf-8")
+
+          if "import os" not in codigo:
+              codigo = codigo.replace("import time", "import time\nimport os", 1)
+
+          codigo = codigo.replace(
+              "from rich.console import Group",
+              "from rich.console import Console, Group",
+              1,
+          )
+
+          old_live = "self._render_live_view(), refresh_per_second=refresh_per_second,"
+          new_live = (
+              "self._render_live_view(), refresh_per_second=refresh_per_second, "
+              "console=Console(file=open(os.devnull, 'w')),"
+          )
+          if "console=Console(file=open(os.devnull, 'w'))" not in codigo:
+              assert old_live in codigo, "No se encontró la línea de Live en live_manager.py"
+              codigo = codigo.replace(old_live, new_live, 1)
+
+          archivo.write_text(codigo, encoding="utf-8")
+          EOF
+
       - name: Ejecutar tarea y enviar a Telegram
         env:
           TERM: xterm-256color
@@ -69,8 +103,6 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           API_ID: ${{ secrets.API_ID }}
           API_HASH: ${{ secrets.API_HASH }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
         run: |
           printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/clear >/dev/null
           sudo chmod +x /usr/local/bin/clear
