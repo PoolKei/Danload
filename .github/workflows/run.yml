@@ -19,10 +19,25 @@ on:
         description: "ID del chat destino"
         required: true
         type: string
+      batch:
+        description: "Activar descarga por lotes (-bl)"
+        required: false
+        type: boolean
+        default: false
+      batch_max_gb:
+        description: "Máximo por lote en GB (0 = 1 archivo a la vez)"
+        required: false
+        type: string
+        default: "0"
+
+concurrency:
+  group: tareas-${{ inputs.chat_id }}
+  cancel-in-progress: false
 
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -47,10 +62,15 @@ jobs:
           TERM: xterm-256color
           TASK_NAME: ${{ inputs.task }}
           TARGET_INPUT: ${{ inputs.target }}
+          CHAT_ID_INPUT: ${{ inputs.chat_id }}
+          BATCH_ENABLED: ${{ inputs.batch }}
+          BATCH_MAX_GB: ${{ inputs.batch_max_gb }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           API_ID: ${{ secrets.API_ID }}
           API_HASH: ${{ secrets.API_HASH }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
         run: |
           printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/clear >/dev/null
           sudo chmod +x /usr/local/bin/clear
